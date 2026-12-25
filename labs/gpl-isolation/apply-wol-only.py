@@ -44,7 +44,18 @@ fn wol_only_startup_policy(arg_count: usize, enabled: bool, remote_assist: &str,
 }
 
 fn wol_only_room_ack_ok(ack: &serde_json::Value) -> bool {
-    ack.as_array().and_then(|v| v.first()).and_then(serde_json::Value::as_str) == Some("success")
+    let Some(first) = ack.as_array().and_then(|v| v.first()) else {
+        return false;
+    };
+    if let Some(s) = first.as_str() {
+        return s == "success";
+    }
+    if let Some(obj) = first.as_object() {
+        let code_ok = obj.get("code").and_then(|v| v.as_i64()).is_none_or(|c| c == 0);
+        let has_room = obj.get("room_id").and_then(|v| v.as_str()).is_some_and(|r| !r.is_empty());
+        return code_ok && has_room;
+    }
+    false
 }
 
 /// The distinct host never constructs InputInjector, ScreenCapture, Assist,
@@ -123,6 +134,7 @@ mod wol_only_startup_tests {
     #[test]
     fn accepts_only_explicit_successful_room_ack() {
         assert!(wol_only_room_ack_ok(&serde_json::json!(["success",{"synthetic":true}])));
+        assert!(wol_only_room_ack_ok(&serde_json::json!([{"room_id":"6b21f422949a335c15a7ac2f","publisher":{},"you":{}}])));
         for ack in [serde_json::json!([]),serde_json::json!({}),
             serde_json::json!(["failed"]),serde_json::json!([null]),
             serde_json::json!(["successfully_malicious"])] {
